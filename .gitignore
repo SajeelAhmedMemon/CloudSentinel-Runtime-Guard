@@ -1,0 +1,11 @@
+build/
+runtimeguard
+runtimeguard_tsan
+*.o
+*.d
+logs/
+*.log
+scratch/
+.env
+*.pem
+.aws/
