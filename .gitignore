@@ -9,3 +9,5 @@ scratch/
 .env
 *.pem
 .aws/
+queue_test
+queue_test_tsan
