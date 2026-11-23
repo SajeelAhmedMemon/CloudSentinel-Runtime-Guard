@@ -12,7 +12,8 @@ atomic_int g_stop = 0, g_reload = 0, g_prod_done = 0, g_cons_done = 0;
 evqueue_t g_events, g_report;
 stats_t   g_stats;
 sem_t     g_disk_sem;
-int g_interval_ms = 1000, g_dashboard = 0, g_bench = 0;
+int g_interval_ms = 1000, g_dashboard = 0, g_bench = 0, g_consumers = 3, g_consumer_delay_ms = 0;
+static atomic_int bench_done = 0;
 
 static void on_stop(int s)   { (void)s; g_stop = 1; }
 static void on_reload(int s) { (void)s; g_reload = 1; }
@@ -32,6 +33,7 @@ static void *bench_producer(void *arg) {
         snprintf(tctx.scratch, sizeof tctx.scratch, "fake event %ld", i);
         push_event(EV_FILE, i % 2 ? "FILE_MODIFIED" : "PROC_SUSPICIOUS");
     }
+    bench_done = 1;
     return NULL;
 }
 
@@ -39,7 +41,8 @@ static void usage(const char *p) {
     printf("Usage: %s [options]\n"
            "  --watch PATH      file to monitor (repeatable; default ~/rgtest/*)\n"
            "  --proc NAME       extra process name to watch (repeatable)\n"
-           "  --rules FILE      rules file (default rules.conf)\n"
+           "  --rules FILE      rules file (default rules.conf), alias --config\n"
+           "  --consumer-delay MS  make every consumer slow (testing)\n"
            "  --consumers N     consumer threads (default 3)\n"
            "  --queue N         queue capacity (default 16)\n"
            "  --interval MS     polling interval (default 1000)\n"
@@ -56,7 +59,8 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--watch") && i + 1 < argc)      { file_monitor_add(argv[++i]); nwatch++; }
         else if (!strcmp(argv[i], "--proc") && i + 1 < argc)  proc_monitor_add(argv[++i]);
-        else if (!strcmp(argv[i], "--rules") && i + 1 < argc) rules_path = argv[++i];
+        else if ((!strcmp(argv[i], "--rules") || !strcmp(argv[i], "--config")) && i + 1 < argc) rules_path = argv[++i];
+        else if (!strcmp(argv[i], "--consumer-delay") && i + 1 < argc) g_consumer_delay_ms = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--consumers") && i + 1 < argc) consumers = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--queue") && i + 1 < argc)     qcap = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--interval") && i + 1 < argc)  g_interval_ms = atoi(argv[++i]);
@@ -69,6 +73,8 @@ int main(int argc, char **argv) {
     }
     if (consumers < 1) consumers = 1;
     if (qcap < 1) qcap = 1;
+    if (consumers > 64) consumers = 64;
+    g_consumers = consumers;
 
     if (!g_bench && nwatch == 0) {                    /* default test files */
         const char *home = getenv("HOME");
@@ -83,6 +89,7 @@ int main(int argc, char **argv) {
     sa.sa_handler = on_stop;   sigaction(SIGINT, &sa, NULL);  sigaction(SIGTERM, &sa, NULL);
     sa.sa_handler = on_reload; sigaction(SIGHUP, &sa, NULL);
 
+    rules_init();
     int nr = rules_load(rules_path);
     if (nr < 0) fprintf(stderr, "warning: cannot read %s, all events will be LOW\n", rules_path);
     else if (!g_bench) printf("Loaded %d rules from %s\n", nr, rules_path);
@@ -96,6 +103,7 @@ int main(int argc, char **argv) {
     int ids[64];
     if (consumers > 64) consumers = 64;
     double t0 = now_sec();
+    int reloads = 0;
 
     pthread_create(&writer, NULL, writer_thread, NULL);
     for (int i = 0; i < consumers; i++) { ids[i] = i + 1; pthread_create(&cons[i], NULL, consumer_thread, &ids[i]); }
@@ -103,6 +111,10 @@ int main(int argc, char **argv) {
 
     if (g_bench) {
         pthread_create(&bench, NULL, bench_producer, NULL);
+        while (!bench_done) {                         /* main thread still serves SIGHUP under load */
+            nap(50);
+            if (g_reload) { g_reload = 0; rules_load(rules_path); reloads++; }
+        }
         pthread_join(bench, NULL);
     } else {
         pthread_create(&prod[0], NULL, file_monitor, NULL);
@@ -133,8 +145,8 @@ int main(int argc, char **argv) {
     double elapsed = now_sec() - t0;
 
     if (g_bench) {
-        printf("bench: consumers=%d queue=%d generated=%ld counted=%ld time=%.3fs throughput=%.0f ev/s\n",
-               consumers, qcap, bench_total, g_stats.total, elapsed, bench_total / elapsed);
+        printf("bench: consumers=%d queue=%d generated=%ld counted=%ld time=%.3fs throughput=%.0f ev/s reloads=%d\n",
+               consumers, qcap, bench_total, g_stats.total, elapsed, bench_total / elapsed, reloads);
     } else {
         printf("\n=== Summary ===\nTotal events: %ld\n", g_stats.total);
         printf("PROCESS=%ld FILE=%ld RESOURCE=%ld\n",
@@ -146,6 +158,7 @@ int main(int argc, char **argv) {
     q_destroy(&g_events);
     q_destroy(&g_report);
     pthread_mutex_destroy(&g_stats.lock);
+    rules_destroy();
     sem_destroy(&g_disk_sem);
     return 0;
 }

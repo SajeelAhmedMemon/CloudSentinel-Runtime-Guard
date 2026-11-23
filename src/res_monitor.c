@@ -2,6 +2,7 @@
 #include <string.h>
 #include "common.h"
 
+atomic_int g_sys_cpu = 0, g_sys_mem = 0;
 int g_cpu_threshold = 80;
 int g_mem_threshold = 90;
 
@@ -48,6 +49,7 @@ void *res_monitor(void *arg) {
         if (read_cpu(&t1, &i1) == 0 && t1 > t0) {
             int cpu = (int)(100 - (100 * (i1 - i0)) / (t1 - t0));
             t0 = t1; i0 = i1;
+            g_sys_cpu = cpu;
             if (cpu >= g_cpu_threshold && !cpu_high) {
                 snprintf(tctx.scratch, sizeof tctx.scratch,
                          "CPU usage %d%% (threshold %d%%)", cpu, g_cpu_threshold);
@@ -58,6 +60,7 @@ void *res_monitor(void *arg) {
             }
         }
         int mem = read_mem_pct();
+        if (mem >= 0) g_sys_mem = mem;
         if (mem >= g_mem_threshold && !mem_high) {
             snprintf(tctx.scratch, sizeof tctx.scratch,
                      "memory usage %d%% (threshold %d%%)", mem, g_mem_threshold);

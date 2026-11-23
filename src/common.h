@@ -19,6 +19,10 @@ extern sem_t     g_disk_sem;                /* limits concurrent disk reads     
 extern int       g_interval_ms;
 extern int       g_dashboard;
 extern int       g_bench;
+extern int       g_consumers;
+extern int       g_consumer_delay_ms;       /* test option: make consumers slow  */
+extern atomic_int g_sys_cpu;                /* latest system CPU %  (res monitor) */
+extern atomic_int g_sys_mem;                /* latest system memory % (res monitor) */
 
 /* ---- thread-local storage: every thread has its own copy ---- */
 typedef struct {
@@ -39,6 +43,10 @@ void *res_monitor(void *arg);
 void *consumer_thread(void *arg);
 void *writer_thread(void *arg);
 void *dashboard_thread(void *arg);
+
+/* ---- watched-process table (written by proc monitor, read by dashboard; mutex inside) ---- */
+typedef struct { int pid; char name[32]; double cpu; long rss_kb; } procinfo_t;
+int proc_snapshot(procinfo_t *out, int max);   /* returns number of entries */
 
 /* ---- monitor configuration ---- */
 void file_monitor_add(const char *path);

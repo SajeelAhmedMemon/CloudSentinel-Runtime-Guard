@@ -3,7 +3,7 @@
 #include <pthread.h>
 #include "event.h"
 
-#define RECENT_N 5
+#define RECENT_N 10
 
 typedef struct {
     long by_type[EV_TYPE_COUNT];

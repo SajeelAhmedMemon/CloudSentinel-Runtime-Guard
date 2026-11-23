@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <string.h>
 #include <pthread.h>
@@ -9,7 +10,18 @@ typedef struct { char kind[24]; severity_t sev; char action[96]; } rule_t;
 
 static rule_t rules[MAX_RULES];
 static int nrules = 0;
-static pthread_rwlock_t rules_lock = PTHREAD_RWLOCK_INITIALIZER;
+static pthread_rwlock_t rules_lock;
+
+/* Writer-preferring rwlock: once a reload is waiting, new readers queue behind it,
+   so continuous readers (consumers) cannot starve the reload. */
+void rules_init(void) {
+    pthread_rwlockattr_t a;
+    pthread_rwlockattr_init(&a);
+    pthread_rwlockattr_setkind_np(&a, PTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP);
+    pthread_rwlock_init(&rules_lock, &a);
+    pthread_rwlockattr_destroy(&a);
+}
+void rules_destroy(void) { pthread_rwlock_destroy(&rules_lock); }
 
 static int parse_sev(const char *s, severity_t *out) {
     if (!strcmp(s, "LOW"))      { *out = SEV_LOW;      return 0; }
