@@ -1,6 +1,6 @@
 CC      = gcc
 CFLAGS  = -Wall -Wextra -g -pthread -MMD -MP
-LDLIBS  = -lcrypto -lncurses
+LDLIBS  = -lcrypto
 SRC     = $(wildcard src/*.c)
 OBJ     = $(SRC:src/%.c=build/%.o)
 
@@ -16,6 +16,9 @@ build/%.o: src/%.c
 tsan:
 	$(CC) $(CFLAGS) -fsanitize=thread $(SRC) -o runtimeguard_tsan $(LDLIBS)
 
-.PHONY: clean tsan
+norace:
+	$(CC) $(CFLAGS) -O0 -DNO_LOCK $(SRC) -o runtimeguard_nolock $(LDLIBS)
+
+.PHONY: clean tsan norace
 clean:
-	rm -rf build runtimeguard runtimeguard_tsan
+	rm -rf build runtimeguard runtimeguard_tsan runtimeguard_nolock

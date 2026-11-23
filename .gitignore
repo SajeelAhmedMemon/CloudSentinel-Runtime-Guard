@@ -11,3 +11,5 @@ scratch/
 .aws/
 queue_test
 queue_test_tsan
+runtimeguard_nolock
+bench_results.csv
