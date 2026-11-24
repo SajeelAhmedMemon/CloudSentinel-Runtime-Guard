@@ -176,6 +176,7 @@ void *proc_monitor(void *arg) {
         scan(1, t - last);
         last = t;
     }
+    tctx_done();
     fprintf(stderr, "[%s] stopped, produced %ld events\n", tctx.name, tctx.count);
     return NULL;
 }

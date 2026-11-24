@@ -70,6 +70,7 @@ void *res_monitor(void *arg) {
             mem_high = 0;
         }
     }
+    tctx_done();
     fprintf(stderr, "[%s] stopped, produced %ld events\n", tctx.name, tctx.count);
     return NULL;
 }

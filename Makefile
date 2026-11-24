@@ -1,6 +1,6 @@
 CC      = gcc
 CFLAGS  = -Wall -Wextra -g -pthread -MMD -MP
-LDLIBS  = -lcrypto
+LDLIBS  = -lcrypto -lncurses
 SRC     = $(wildcard src/*.c)
 OBJ     = $(SRC:src/%.c=build/%.o)
 

@@ -56,5 +56,52 @@ RG=$!; sleep 2; echo x >> ~/rgtest/secret.txt; sleep 1.5
 kill -INT $RG; wait $RG; rc=$?
 [ $rc -eq 0 ] && grep -q "writer\] stopped" /tmp/rg_t6.err && ok "clean exit after Ctrl+C" || bad "unclean shutdown"
 
+echo "T7: inotify mode detects changes immediately (A4)"
+reset_files; rm -rf logs
+./runtimeguard --inotify --duration 5 --cpu 101 --mem 101 > /tmp/rg_t7.out 2>/dev/null &
+sleep 1.5; echo tampered >> ~/rgtest/secret.txt; sleep 0.5; rm -f ~/rgtest/app.conf
+wait
+grep -q 'FILE_MODIFIED' /tmp/rg_t7.out && grep -q 'FILE_DELETED' /tmp/rg_t7.out \
+  && ok "inotify mode: modification and deletion detected" || bad "inotify mode missed a change"
+lat=$(./runtimeguard --latency 8 --inotify 2>/dev/null)
+echo "  $lat"
+echo "$lat" | grep -q 'failed=0' && ok "latency test: every change detected" || bad "latency test failed"
+
+echo "T8: JSON report is valid JSON (A5)"
+reset_files; rm -rf logs
+./runtimeguard --json --interval 300 --duration 4 --cpu 101 --mem 101 > /dev/null 2>&1 &
+sleep 1.2; echo 'say "hi", \\ ok' >> ~/rgtest/secret.txt; wait
+python3 - <<'PY' && ok "events.jsonl and summary.json are valid JSON" || bad "invalid JSON output"
+import json
+n = sum(1 for line in open('logs/events.jsonl') if json.loads(line))
+assert n >= 1
+s = json.load(open('logs/summary.json'))
+assert s['total_events'] == n, (s['total_events'], n)
+PY
+
+echo "T9: ncurses dashboard starts, draws and quits on q (pseudo-terminal)"
+reset_files
+python3 - <<'PY' && ok "dashboard drew its panels and exited cleanly on q" || bad "dashboard test failed"
+import pty, os, time, select, re, sys
+os.environ['TERM'] = 'xterm'
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv('./runtimeguard', ['./runtimeguard', '--dashboard', '--interval', '300'])
+out = b''
+def pump(sec):
+    global out
+    end = time.time() + sec
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if r:
+            try: out += os.read(fd, 65536)
+            except OSError: return
+pump(2); os.write(fd, b'q'); pump(2)
+_, st = os.waitpid(pid, 0)
+t = re.sub(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Z0-9]|\x1b[=>]', '', out.decode('utf-8', 'replace'))
+assert os.WEXITSTATUS(st) == 0
+assert all(k in t for k in ['CloudSentinel RuntimeGuard', 'Event queue', 'THREAD', 'LAST 10 ALERTS'])
+PY
+
 echo; echo "Result: $PASS passed, $FAIL failed"
 [ $FAIL -eq 0 ]

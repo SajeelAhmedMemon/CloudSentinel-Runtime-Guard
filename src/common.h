@@ -3,6 +3,7 @@
 #include <signal.h>
 #include <stdatomic.h>
 #include <semaphore.h>
+#include <time.h>
 #include "event.h"
 #include "queue.h"
 #include "stats.h"
@@ -19,6 +20,10 @@ extern sem_t     g_disk_sem;                /* limits concurrent disk reads     
 extern int       g_interval_ms;
 extern int       g_dashboard;
 extern int       g_bench;
+extern int       g_json;                    /* also write events.jsonl + summary.json   */
+extern int       g_use_inotify;             /* file monitor: inotify instead of polling */
+extern int       g_dashboard_text;          /* force the plain-text dashboard           */
+extern time_t    g_start_time;
 extern int       g_consumers;
 extern int       g_consumer_delay_ms;       /* test option: make consumers slow  */
 extern atomic_int g_sys_cpu;                /* latest system CPU %  (res monitor) */
@@ -32,7 +37,20 @@ typedef struct {
 } tctx_t;
 extern __thread tctx_t tctx;
 
+/* Registry so the dashboard can show every thread (written once at start, then atomics). */
+#define MAX_THR 80
+typedef struct { char name[16]; atomic_long count; atomic_int alive; } thrslot_t;  /* alive: 0 unused, 1 running, 2 stopped */
+extern thrslot_t g_thr[MAX_THR];
+extern atomic_int g_nthr;
+
+/* latency measurement (A4): time the file monitor noticed a change */
+extern atomic_llong g_detect_ns;
+extern atomic_int   g_detect_seq;
+long long mono_ns(void);
+
 void tctx_init(const char *name);
+void tctx_bump(void);                               /* count one event for this thread */
+void tctx_done(void);                               /* mark this thread stopped        */
 void nap(int ms);                                   /* sleep, but wake early on g_stop */
 void push_event(ev_type_t type, const char *kind);  /* uses tctx.scratch as evidence   */
 
